@@ -1,7 +1,7 @@
 ---
 layout: single
 title: DarkCloud - Malware
-excerpt: "DarkCloud first appeared around 2022 as just another infostealer in an already crowded market. Four years later it is still here, sold as Malware-as-a-Service and still learning new tricks. When Chrome introduced App-Bound Encryption in mid-2024 to lock down saved credentials, it should have been a serious blow to stealers like this one. Instead, DarkCloud's authors built a dedicated module to get around it. In this post, we tear DarkCloud V5.0 apart piece by piece, from its multi-stage delivery chain to the internals of its stealing engine, to find out how a commodity stealer stays effective in 2026."
+excerpt: "DarkCloud first appeared around 2022 as just another infostealer in an already crowded market. Four years later it is still here, sold as Malware-as-a-Service and still learning new tricks. When Chrome introduced App-Bound Encryption in mid-2024 to lock down saved credentials, it should have been a serious blow to stealers like this one. Instead, DarkCloud's authors built a dedicated module to get around it. In this post, we tear DarkCloud v5.0 apart piece by piece, from its multi-stage delivery chain to the internals of its stealing engine, to find out how a commodity stealer stays effective in 2026."
 date: 2026-12-24
 classes: wide
 header:
@@ -21,14 +21,14 @@ tags:
 
 First observed in 2022 and advertised on hacking forums by January 2023, DarkCloud did not come out of nowhere. It is widely regarded as an evolution of A310Logger, also known as BluStealer, and the link goes beyond the malware itself: the developer behind DarkCloud, "Darkcloud Coder", previously operated on Telegram under the name "BluCoder". Since then it has grown into an established Malware-as-a-Service offering, sold openly through Telegram and a public website under the guise of "surveillance software". Development has continued along the way, and the version analyzed in this post is DarkCloud v5.0.
 
-Sold to anyone willing to pay, DarkCloud is not tied to a single group, and its campaigns are just as varied as its customers. Phishing is the common thread, but the lures and targets keep changing. In January 2025, a wave of AutoIt-based samples hit government organizations especially hard, with the United States and Brazil among the most affected countries. A few months later, attackers posing as a Spanish ski equipment vendor went after technology, legal, financial and government organizations in Spain. That summer brought fake quote requests and "proof of payment" emails, the latter aimed at financial institutions. The activity has not slowed down to a stop since: in April 2026 it was reported in phishing emails impersonating Zillow, and new samples were still being submitted to public sandboxes in December 2026.
+Sold to anyone willing to pay, DarkCloud is not tied to a single group, and its campaigns are just as varied as its customers. Phishing is the common thread, but the lures and targets keep changing. In January 2025, a wave of AutoIt-based samples hit government organizations especially hard, with the United States and Brazil among the most affected countries. A few months later, attackers posing as a Spanish ski equipment vendor went after technology, legal, financial and government organizations in Spain. That summer brought fake quote requests and "proof of payment" emails, the latter aimed at financial institutions. The activity has not stopped since. In April 2026 it was reported in phishing emails impersonating Zillow, and new samples were still being submitted to public sandboxes in December 2026.
 
 ## Technical analysis
 The campaigns analyzed in this post are among the most recent ones distributing DarkCloud. All of them started with a phishing email, although other entry vectors cannot be ruled out given the malware's history. The attached archives contained one of four things: a JavaScript file, an MSI installer, a PowerShell script or the DarkCloud executable itself.
 
-We will focus mainly on the JavaScript variant. It drops four components: the AutoIt interpreter, an AutoIt script, a Lua runtime (a DLL capable of running Lua code) and a Lua script. Together they end up injecting DarkCloud into another process. The MSI variant drops the same set of components, although the file hashes differ, so both chains converge at this point. The PowerShell variant takes a different path and unpacks a batch file that finally runs DarkCloud.
+We will focus mainly on the JavaScript variant. It drops four components: the AutoIt interpreter, an AutoIt script, a Lua runtime (a DLL capable of running Lua code) and a Lua script. Together they end up injecting DarkCloud into another process. The MSI variant drops the same set of components, although the file hashes differ, so both chains converge at this point. The PowerShell variant takes a different path and runs a second PowerShell script in memory, which finally injects DarkCloud.
 
-The following diagram summarizes the different infection chains..
+The following diagram summarizes the different infection chains.
 <p align="center">
 <img src="/assets/images/DarkCloud/darkcloud_overview.png">
 </p>
@@ -58,7 +58,7 @@ File   C:\ProgramData\WindowsSecurityUpdate\WindowsSecurityUpdate.js
 Key    HKCU\Environment\UserInitMprLogonScript
 Value  wscript.exe "C:\ProgramData\WindowsSecurityUpdate\WindowsSecurityUpdate.js"
 ```
-The script carries three files inside its own code, an executable, a ZIP archive and an AutoIt script. To recover them, it reads itself from disk, collects the fragments of each file.
+The script carries three files inside its own code, an executable, a ZIP archive and an AutoIt script. To recover them, it reads itself from disk and puts together the fragments of each file.
 
 Next, it creates a folder in ProgramData and writes the three files there. The folder name is random and consists of 15 to 20 uppercase letters, and the files share that same name with a different extension. This leaves a very recognizable pattern that can be used for hunting.
 
@@ -73,8 +73,8 @@ C:\\ProgramData\\([A-Z]{15,20})\\\1\.(exe|zip|ini)$
 The same campaign is also delivered through an MSI package. In this case there is no obfuscated code to deal with. The victim opens what looks like a regular installer, and Windows processes it with msiexec.exe, a legitimate Microsoft binary.
 
 The package copies four files to a folder inside the user's temporary directory. They are the same components seen in the JavaScript variant, although here they are stored directly in the installer and have fixed names. Yhwach, the name given to the AutoIt interpreter and its script, is also the name of the main villain of the manga Bleach.
-%TEMP%\MyExtractedFolder\AppFiles\
  ```  
+ %TEMP%\MyExtractedFolder\AppFiles\
     Yhwach.exe         AutoIt interpreter (3.3.18.0)
     Yhwach.ini         AutoIt script
     vcruntime140.dll   Lua runtime
@@ -118,7 +118,7 @@ DllClose($hDll)
 ```
 The function names give the trick away. The real vcruntime140.dll is a Microsoft library that has nothing to do with Lua, so this file is a Lua runtime using its name to go unnoticed. The script creates a Lua environment, loads environment.ini, which is not a configuration file but a Lua script, and runs it. The #NoTrayIcon directive hides the AutoIt icon that would otherwise appear in the taskbar.
 
-This design splits the attack into harmless looking pieces. The AutoIt interpreter is legitimate, the DLL only runs Lua code, and the malicious logic stays in a file with a .ini extension.
+This design splits the attack into harmless-looking pieces. The AutoIt interpreter is legitimate, the DLL only runs Lua code, and the malicious logic stays in a file with a .ini extension.
 
 ### <u>Lua Loader</u>
 The environment.ini file is the last stage before DarkCloud. It is a Lua script of around 650 KB, and almost all of that size comes from a single Base64 string that contains the final payload. The strings are obfuscated with decimal escape codes, so \107 stands for the letter k, and the variables have been reduced to single letters.
@@ -150,7 +150,7 @@ end
 
 pcall(main)
 ```
-The payload is decoded from Base64 and decrypted with a three byte XOR key. The script then picks one of six legitimate Windows programs at random and injects DarkCloud into it using process hollowing, a technique also known as RunPE.
+The payload is decoded from Base64 and decrypted with a three-byte XOR key. The script then picks one of six legitimate Windows programs at random and injects DarkCloud into it using process hollowing, a technique also known as RunPE.
 <p align="center">
 <img src="/assets/images/DarkCloud/final_loader.png">
 </p>
@@ -259,7 +259,7 @@ Browsers are the main target of DarkCloud. It looks for them in two ways. First,
 | Engine | Browsers |
 |---|---|
 | Chromium | Chrome, Edge, Opera, Vivaldi, Yandex, Chromium, Comodo Dragon, Epic Privacy Browser, Torch, Iridium, CentBrowser, CocCoc, 360Chrome, ChromePlus, 7Star, Chedot, Elements Browser, Kometa, Orbitum, Sputnik, Uran, Citrio, Coowon, Liebao, QIP Surf |
-| Gecko | Firefox, Waterfox, Pale Moon, K-Meleon, IceDragon, Cyberfox, BlackHawK, Thunderbird |
+| Gecko | Firefox, Waterfox, Pale Moon, K-Meleon, IceDragon, Cyberfox, BlackHawk, Thunderbird |
 
 Chromium browsers store this information in SQLite databases. DarkCloud makes a copy of them first, as the originals may be locked while the browser is open, and then extracts the data with two SQL queries.
 
@@ -356,7 +356,7 @@ Not all the samples share the same features. Some of them include code to take s
 
 When they are present, the screenshot function captures the whole desktop and sends the image through the same exfiltration channel as the rest of the data. The keylogger checks the state of the keys with GetAsyncKeyState, which allows it to capture passwords that are typed by hand and never saved in any application.
 
-This difference suggests that DarkCloud is assembled from optional modules. The builder lets the customer choose the features of each sample, and the selection may also depend on the plan purchased, although we could not confirm this last point. In practice, two samples of the same version can behave very differently, so not finding a feature in one of them does not mean that DarkCloud lacks it.
+This difference suggests that DarkCloud is assembled from optional modules. The builder lets the customer choose the features of each sample. In practice, two samples of the same version can behave very differently, so not finding a feature in one of them does not mean that DarkCloud lacks it.
 <p align="center">
 <img src="/assets/images/DarkCloud/different_functions_darkcloud.png">
 </p>
@@ -388,7 +388,7 @@ Everything DarkCloud steals is kept in memory while it goes through browsers, em
 When there is data, DarkCloud writes it to a single HTML file inside its working directory. The name combines the computer name, the user name and the current date and time.
 
 ```
-<COMPUTERNAME>-<USERNAME><date and time>.html
+<COMPUTERNAME>_<USERNAME>_<date> <time>.html
 ```
 
 The report starts with a short profile of the victim, followed by the stolen data.
@@ -413,7 +413,7 @@ The last line is a gift for analysts, since the malware signs its own report wit
 DarkCloud also builds a text label for each victim, and it always starts with `PW_`.
 
 ```
-PW_<COMPUTERNAME>-<USERNAME>-<victim identifier>
+PW_<COMPUTERNAME>_<USERNAME>_<victim identifier>
 ```
 
 The prefix most likely stands for passwords. This label is handed to the sending functions together with the report, which probably helps the operator tell victims and types of stolen data apart.
@@ -427,7 +427,7 @@ If the report is sent successfully, DarkCloud deletes the HTML file from disk. I
 
 ## Further Insights
 
-DarkCloud is not hidden in a private forum. It has its own public website, where it is advertised as "Best Surveillance Software for Parents, Spouses and Employers". The list of features tells a different story, since it includes password recovery, a crypto wallet grabber and a clipper.
+DarkCloud is not only offered in underground forums. It also has its own public website, where it is advertised as "Best Surveillance Software for Parents, Spouses and Employers". The list of features tells a different story, since it includes password recovery, a crypto wallet grabber and a clipper.
 
 We could not find the price of V5.0. The following prices belong to V4.9, the closest version we were able to document.
 
@@ -451,16 +451,17 @@ Several of the advertised features match what we saw during the analysis.
 | Cookies | Not found |
 | Crypto Wallets | Not found |
 | Clipper | Not found |
+| Keylogger | Yes, in some samples |
 
 The website also promises full setup support through AnyDesk or TeamViewer, so the buyer does not need technical knowledge to start a campaign.
 
 ## Intel
-An older version of the builder, V2.5, was shared in the XSS forum. It helps to understand why the samples we analyzed are so different from each other.
+An older version of the builder, V2.5, was shared on the XSS forum. It helps to understand why the samples we analyzed are so different from each other.
 <p align="center">
 <img src="/assets/images/DarkCloud/darkcloud_panel.png">
 </p>
 
-The first block sets the exfiltration method. The buyer can choose between SMTP, web panel, Telegram and FTP, but only one of them can be selected at a time. These are the same four methods we found in the code of V5.0, where only one was enabled. Even the default SMTP port, 465, is the same one used by our sample.
+The first block sets the exfiltration method. The buyer can choose between SMTP, web panel, Telegram and FTP, but only one of them can be selected at a time. These are the same four methods we found in the code of V5.0, where only one were enabled. Even the default SMTP port, 465, is the same one used by our sample.
 
 The right side contains the modules, and each one has its own checkbox.
 
@@ -518,7 +519,7 @@ V2.5 is much older than the version analyzed in this post, so the current builde
   ```
   (Registry) HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce
   (Value) firepinks
-  (Data) %APPDATA%\Microsoft\Windows\Templates\<redacted>
+  (Data) %APPDATA%\Microsoft\Windows\Templates\yponomeutidae.exe
   ```
 - [TA0009][T1074.001] Stolen data stored in the working directory
 
