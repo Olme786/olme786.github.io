@@ -373,7 +373,7 @@ It first checks whether its copy already exists inside the `Templates` folder. I
 
 | Element | Value |
 |---------|-------|
-| Copy | `%APPDATA%\Microsoft\Windows\Templates\yponom...` |
+| Copy | `%APPDATA%\Microsoft\Windows\Templates\yponomeutidae.exe` |
 | Registry key | `HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce` |
 | Value name | `firepinks` |
 
